@@ -2,6 +2,7 @@
 #pragma description "Flyff O3D File Format"
 
 import std.io;
+import std.string;
 
 struct Vec4 {
     float x, y, z, w;
@@ -146,12 +147,25 @@ struct Group {
     GMObject objects[object_count];
 };
 
+struct MotionAttribute {
+	u32 type;
+	s32 sound_id;
+	float frame;
+};
+
+fn formatted_name(str name){
+    for(auto i = 0, i < std::string::length(name), i+=1) {
+        name[i] = name[i] ^ '\xCD';
+    }
+    return name;
+};
+
 struct O3D {
     u8 name_length;
-    char name[name_length];
+    char name[name_length] [[format("formatted_name")]];
     s32 version;
     s32 oid;
-    Vec3 forces[4];
+    Vec3 forces[version >= 22 ? 4 : 2];
     float scrl_u;
     float scrl_v;
     u8 unused[16];
@@ -183,6 +197,13 @@ struct O3D {
     
     s32 pool_size;
     Group groups[lod > 0 ? 3 : 1];
+    
+    if(version >= 21) {
+        s32 attribute_count;
+        if(attribute_count == frame_count) {
+            MotionAttribute motion_attributes[frame_count];
+        }
+    }
 };
 
 O3D o3d @ 0x00;
