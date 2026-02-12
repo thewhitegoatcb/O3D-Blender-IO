@@ -1,3 +1,4 @@
+import os
 import struct
 from .o3d_types import *
 from .blender_control import *
@@ -498,15 +499,20 @@ class O3DFile:
         with open(self.filepath, 'wb') as f:
             writer = BinaryWriter(f)
 
-            name = self.filepath[:-3]
+            name = os.path.basename(self.filepath)
             writer.write_char(len(name))
             for c in name:
-                writer.write_char(c ^ 0xcd)
+                writer.write_char(ord(c) ^ 0xcd)
 
             writer.write_int32(22)
             writer.write_int32(self.o3d.oid)
-            for force in self.o3d.forces:
-                writer.write_vec3(force)
+
+            if len(self.o3d.forces) != 4:
+                for i in range(4):
+                    writer.write_vec3((0, 0, 0))
+            else:
+                for force in self.o3d.forces:
+                    writer.write_vec3(force)
 
             writer.write_float(self.o3d.scrl_u)
             writer.write_float(self.o3d.scrl_v)
@@ -595,7 +601,7 @@ class O3DFile:
         for iib in gmo.IIB:
             writer.write_uint16(iib)
 
-        writer.write_int32(1 if len(gmo.physique_vertices) > 0 else 1)
+        writer.write_int32(1 if len(gmo.physique_vertices) > 0 else 0)
         for v in gmo.physique_vertices:
             writer.write_int32(v)
 
@@ -609,8 +615,9 @@ class O3DFile:
                 writer.write_vec4(mat.specular)
                 writer.write_vec4(mat.emissive)
                 writer.write_float(mat.power)
-                writer.write_int32(len(mat.texture_name))
+                writer.write_int32(len(mat.texture_name) + 1)
                 writer.write_string_fixed(mat.texture_name, len(mat.texture_name))
+                writer.write_bytes(b"\0")
 
         writer.write_int32(len(gmo.material_blocks))
         for block in gmo.material_blocks:

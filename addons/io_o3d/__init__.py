@@ -220,6 +220,7 @@ def create_o3dfile_from_blender_scene(filepath : str) -> O3DFile:
     bpy.context.scene.frame_set(0)
 
     o3d_file.o3d = Object3D() # Default for now, TODO: proper conversion with element meshes and what-not
+    o3d_file.o3d.groups.append([]) # TODO: LOD
 
     for obj in bpy.data.objects:
         if obj.type != 'MESH':
@@ -227,15 +228,18 @@ def create_o3dfile_from_blender_scene(filepath : str) -> O3DFile:
 
         gmobject = create_gmobject_from_blender_obj(obj)
         o3d_file.gmobjects.append(gmobject)
+        o3d_file.o3d.groups[0].append(gmobject)
 
     return o3d_file
-    
+
 
 def menu_func_import(self, context):
     self.layout.operator(ImportO3D.bl_idname, text="FlyFF (.o3d/.ani)")
 
+
 def menu_func_export(self, context):
     self.layout.operator(ExportO3D.bl_idname, text="FlyFF (.o3d/.ani)")
+
 
 def register():
     bpy.utils.register_class(ImportO3D)

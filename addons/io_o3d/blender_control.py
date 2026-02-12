@@ -1,3 +1,4 @@
+import os
 import sys
 from .o3d_types import *
 from bpy.types import Object
@@ -110,6 +111,11 @@ def create_gmobject_from_blender_obj(obj: Object) -> GMObject:
     res = obj.data.validate()
     if res is True:
         print(f"Warning: {obj.name} is not valid and may export incorrectly.")
+
+    gmobject.name = obj.name
+    gmobject.gm_type = 0 # TODO
+    gmobject.transform = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] # TODO
+    gmobject.parent_id = -1 if obj.parent is None else 0 # TODO: actual parent index
     
     modifiers = obj.modifiers
     if len(modifiers) == 0:
@@ -118,45 +124,98 @@ def create_gmobject_from_blender_obj(obj: Object) -> GMObject:
     # TODO: Use modifiers and apply them if wanted
     # TODO: Check skin modifier
 
-    materials = tuple(ms.material for ms in obj.material_slots)
     mesh = obj.data
 
     mesh.calc_loop_triangles()
-    out_vertices = []
-    out_normals = []
-    out_uvs = []
-    out_indices = []
-    unique_vertices = {}
-    next_index = 0
+    unique_vertices = []
+    uv_layer = mesh.uv_layers.active.data if mesh.uv_layers.active else None
 
     for tri in mesh.loop_triangles:
+        gmobject.face_list_count += 1
+        face_indices = []
+
         for loop_index in tri.loops:
+            gmobject.index_count += 1
             vertex_index = mesh.loops[loop_index].vertex_index
-            pos = mesh.vertices[vertex_index].co
-            t_pos = (round(pos.x, 4), round(pos.y, 4), round(pos.z, 4))
+            face_indices.append(vertex_index)
 
-            norm = mesh.loops[loop_index].normal
-            t_norm = (round(norm.x, 4), round(norm.y, 4), round(norm.z, 4))
+            if mesh.vertices[vertex_index] not in unique_vertices:
+                unique_vertices.append(mesh.vertices[vertex_index])
+                gmobject.vertex_count += 1
+                gmobject.vertex_list_count += 1
 
-            t_uv = (0.0, 0.0) # TODO
+                vertex_pos = mesh.vertices[vertex_index].co
+                gmobject.vertices.append((vertex_pos.x, -vertex_pos.z, vertex_pos.y))
 
-            vert_key = (t_pos, t_norm, t_uv)
+                # TODO: This is incorrect, order is not the same as vertices
+                gmobject.vertex_list.append((vertex_pos.x, -vertex_pos.z, vertex_pos.y))
 
-            # De-duplication
-            if vert_key in unique_vertices:
-                out_indices.append(unique_vertices[vert_key])
-            else:
-                unique_vertices[vert_key] = next_index
-                out_indices.append(next_index)
+                vertex_norm = mesh.loops[loop_index].normal
+                gmobject.normals.append((vertex_norm.x, -vertex_norm.z, vertex_norm.y))
 
-                out_vertices.append(pos[:])
-                out_normals.append(norm[:])
-                out_uvs.append(t_uv)
+                if uv_layer:
+                    vertex_uv = uv_layer[loop_index].uv
+                else:
+                    vertex_uv = (0.0, 0.0)
 
-                next_index += 1
+                gmobject.uvs.append((vertex_uv[0], vertex_uv[1]))
+            
+        gmobject.indices.append(tuple(face_indices))
 
-    gmobject.name = obj.name
-    
+    for i in range(gmobject.vertex_count):
+        vertex_pos = gmobject.vertices[i]
+
+        for j in range(gmobject.vertex_list_count):
+            if gmobject.vertex_list[j] == vertex_pos:
+                gmobject.IIB.append(j)
+
+    materials = tuple(ms.material for ms in obj.material_slots)
+    material_count = len(materials)
+    gmobject.material = 1 if material_count > 0 else 0
+    if gmobject.material > 0:
+        gmobject.material_count = material_count
+
+        for material in materials:
+            mat = Material()
+
+            if material.use_nodes:
+                bsdf = next((n for n in material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+                if bsdf:
+                    base_color_socket = bsdf.inputs["Base Color"]
+                    if base_color_socket.is_linked:
+                        source_node = base_color_socket.links[0].from_node
+                        if source_node.type == 'TEX_IMAGE' and source_node.image:
+                            mat.texture_name = os.path.basename(source_node.image.filepath)
+
+            gmobject.materials.append(mat)
+
+    # Material blocks
+    gmobject.material_block_count = material_count
+
+    material_blocks : list[MaterialBlock] = [MaterialBlock()]
+    current_mat_index = -1
+    block_index = 0
+    for i in range(len(mesh.loop_triangles)):
+        face = mesh.loop_triangles[i]
+
+        if current_mat_index == -1:
+            current_mat_index = face.material_index
+            material_blocks[block_index].material_id = current_mat_index
+            material_blocks[block_index].primitive_count = 1
+        elif face.material_index == current_mat_index:
+            material_blocks[block_index].primitive_count += 1
+        else:
+            block_index += 1
+            material_blocks.append(MaterialBlock())
+            material_blocks[block_index].material_id = face.material_index
+            material_blocks[block_index].primitive_count = 1
+            material_blocks[block_index].start_vertex = mesh.loops[face.loops[0]].vertex_index
+            current_mat_index = face.material_index
+
+    for block in material_blocks:
+        block.used_bones = [0 for _ in range(28)]
+
+    gmobject.material_blocks = material_blocks
 
     return gmobject
 
