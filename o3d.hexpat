@@ -3,6 +3,7 @@
 
 import std.io;
 import std.string;
+import std.core;
 
 struct Vec4 {
     float x, y, z, w;
@@ -88,7 +89,7 @@ struct MaterialBlock {
     s32 used_bones[28];
 };
 
-struct Geometry {
+struct Geometry<auto gm_type> {
     Vec3 bbmin;
     Vec3 bbmax;
     s32 opacity;
@@ -101,10 +102,10 @@ struct Geometry {
     s32 index_count;
     Vec3 vertex_list[vertex_list_count];
     
-    if (parent.gm_type == GMType::Normal) {
+    if (gm_type == GMType::Normal) {
         NormalVertex vertices[vertex_count];
     }
-    else if (parent.gm_type == GMType::Skin) {
+    else if (gm_type == GMType::Skin) {
         SkinVertex vertices[vertex_count];
     }
     
@@ -139,7 +140,7 @@ struct GMObject {
     }
     
     Transform transform;
-    Geometry geometry;
+    Geometry<gm_type> geometry;
 };
 
 struct Group {
@@ -148,9 +149,9 @@ struct Group {
 };
 
 struct MotionAttribute {
-	u32 type;
-	s32 sound_id;
-	float frame;
+    u32 type;
+    s32 sound_id;
+    float frame;
 };
 
 fn formatted_name(str name){
@@ -178,7 +179,7 @@ struct O3D {
     s32 is_collision;
     
     if (is_collision > 0) {
-        Geometry coll_obj;
+        Geometry<GMType::Normal> coll_obj;
     }
     
     s32 lod;
